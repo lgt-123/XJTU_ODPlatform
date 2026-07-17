@@ -2,11 +2,9 @@ import json
 import logging
 import platform as _platform
 import sys
-import time as _time
 from datetime import datetime, timezone
-from functools import wraps as _wraps
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 # ── Windows 终端 UTF-8 编码 ──
 if sys.platform == "win32":
@@ -73,11 +71,13 @@ def get_logger(
         配置好的 logging.Logger 实例.
     """
     logger = logging.getLogger(logger_name)
-    if logger.handlers:
+    # 只配置根 logger 一次，所有子 logger 通过 propagate 复用
+    _root = logging.getLogger(ROOT_LOGGER_NAME)
+    if _root.handlers:
+        logger.propagate = True
         return logger
 
-    logger.setLevel(log_level)
-    logger.propagate = False
+    _root.setLevel(log_level)
 
     if base_path is None:
         base_path = _LOGGING_DIR
@@ -102,7 +102,7 @@ def get_logger(
     fh = logging.FileHandler(log_file, encoding=encoding)
     fh.setLevel(log_level)
     fh.setFormatter(file_fmt)
-    logger.addHandler(fh)
+    _root.addHandler(fh)
 
     # 控制台 Handler
     if _HAS_COLORLOG:
@@ -130,17 +130,18 @@ def get_logger(
     ch = logging.StreamHandler(sys.stdout)
     ch.setLevel(log_level)
     ch.setFormatter(console_fmt)
-    logger.addHandler(ch)
+    _root.addHandler(ch)
 
-    logger.info("=" * 60)
-    logger.info("日志系统初始化完成")
-    logger.info("运行环境: %s %s", _platform.system(), _platform.release())
-    logger.info("阶段类型: %s", log_type)
-    logger.info("日志文件: %s", log_file)
-    logger.info("日志级别: %s", logging.getLevelName(log_level))
-    logger.info("模型名称: %s", model_name or "无")
-    logger.info("=" * 60)
+    _root.info("=" * 60)
+    _root.info("日志系统初始化完成")
+    _root.info("运行环境: %s %s", _platform.system(), _platform.release())
+    _root.info("阶段类型: %s", log_type)
+    _root.info("日志文件: %s", log_file)
+    _root.info("日志级别: %s", logging.getLevelName(log_level))
+    _root.info("模型名称: %s", model_name or "无")
+    _root.info("=" * 60)
 
+    logger.propagate = True
     return logger
 
 
@@ -182,7 +183,7 @@ def log(step: str, **kwargs: Any) -> Dict[str, Any]:
 
     # 2. 标准 logging: 终端 (彩色/格式化) + .log 文件
     extras = " | ".join(f"{k}={v}" for k, v in kwargs.items())
-    msg = f"[OP] {step}"
+    msg = step
     if extras:
         msg += f"  ({extras})"
     _logger = get_logger()
@@ -212,39 +213,6 @@ def log_path() -> Path:
 
 
 # ============================================================
-# 3. 耗时统计装饰器 (不修改被装饰函数签名, 满足需求 3)
-# ============================================================
-
-def timed(func: Callable[..., Any]) -> Callable[..., Any]:
-    """装饰器: 自动记录函数执行耗时。
-
-    用法:
-        @timed
-        def init_project() -> Tuple[int, int]:
-            ...
-
-    输出:
-        [OP] init_project 执行耗时  (seconds=0.007)
-
-    不侵入被装饰函数的签名与返回值。
-    """
-
-    @_wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:
-        start = _time.perf_counter()
-        try:
-            return func(*args, **kwargs)
-        finally:
-            elapsed = _time.perf_counter() - start
-            log(
-                f"{func.__name__} 执行耗时",
-                seconds=f"{elapsed:.3f}",
-            )
-
-    return wrapper
-
-
-# ============================================================
 # 模块自测
 # ============================================================
 if __name__ == "__main__":
@@ -256,11 +224,5 @@ if __name__ == "__main__":
 
     log("便捷日志测试", module="logging_utils", status="ok")
 
-    @timed
-    def _demo_timed() -> None:
-        _time.sleep(0.05)
-
-    _demo_timed()
-
-    print(f"\nJSONL 日志: {log_path()}")
-    print(f"最近 3 条: {len(tail(3))} 条记录")
+    logger.info(f"JSONL 日志: {log_path()}")
+    logger.info(f"最近 3 条: {len(tail(3))} 条记录")

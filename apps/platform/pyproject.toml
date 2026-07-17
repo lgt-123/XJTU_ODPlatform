@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "od-platform"
-version = "0.1.0"
+dynamic = ["version"]
 description = "ODPlatform — 目标检测平台：数据流水线、质检、训练、推理、可视化与 DeepSeek 集成"
 requires-python = ">=3.12"
 dependencies = [
@@ -38,6 +38,12 @@ dev = [
 
 [project.scripts]
 odp = "od_platform.cli.main:app"
+
+[project.urls]
+Homepage = "https://github.com/lgt-123/XJTU-ODPlatform"
+
+[tool.hatch.version]
+path = "src/od_platform/common/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/od_platform"]

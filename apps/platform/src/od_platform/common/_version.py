@@ -1,7 +1,7 @@
 """ODPlatform 版本号 — 单一来源。
 
-项目内所有需要版本号的位置统一从此处导入:
-    from od_platform.common._version import __version__
+pyproject.toml 构建时从此文件读取版本.
+项目内通过 od_platform.__version__ 访问.
 """
 
 __version__ = "0.1.0"

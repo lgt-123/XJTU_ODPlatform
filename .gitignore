@@ -84,6 +84,10 @@ temp/
 *.h5
 *.npz
 
+# 待标注数据
+data/pending_annotation/
+
 # 工具元数据
 .odp-meta
 
+data/quality_reports/

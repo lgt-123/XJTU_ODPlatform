@@ -1,6 +1,10 @@
 from pathlib import Path
 from typing import Final, Optional, Tuple
 
+# ── 共享常量 ──
+RANDOM_SEED: Final[int] = 42
+IMAGE_EXTS: Final[Tuple[str, ...]] = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff")
+
 # ── 工作区标记文件名 ──
 WORKSPACE_MARKER: Final[str] = ".odp-workspace"
 
@@ -84,28 +88,29 @@ DESKTOP_DIR:     Final[Path] = ROOT_DIR / "apps" / "desktop"
 PYPROJECT_FILE: Final[Path] = ROOT_DIR / "pyproject.toml"
 WORKSPACE_FILE: Final[Path] = ROOT_DIR / WORKSPACE_MARKER
 
-# ── 需要 .gitkeep 保持的空目录 ──
-GITKEEP_DIRS: Final[Tuple[Path, ...]] = (
+# ── 工具元数据目录 ──
+# 业务工具(train/val/inference)的日志 → LOGGING_DIR, 会被 reset 清理
+# 元工具(reset/doctor)的日志 → META_LOGGING_DIR, 审计追踪, 永不被 reset 清理
+META_DIR:         Final[Path] = ROOT_DIR / ".odp-meta"
+META_LOGGING_DIR: Final[Path] = META_DIR / "logs"
+
+# ── 运行时目录 (odp init 创建, 不在 git 中跟随) ──
+RUNTIME_DIRS: Final[Tuple[Path, ...]] = (
     RAW_DATA_DIR,
     PROCESS_DATA_DIR,
     PRETRAINED_MODELS_DIR,
     TRAINED_MODELS_DIR,
     RUNS_DIR,
     LOGGING_DIR,
+    META_LOGGING_DIR,       # 工具元数据审计日志 (reset 永远不碰这里)
 )
 
-# ── 对外暴露: 初始化目录列表 (odp init 命令消费) ──
-INIT_DIRS: Final[Tuple[Path, ...]] = (
-    RAW_DATA_DIR,
-    PROCESS_DATA_DIR,
-    PRETRAINED_MODELS_DIR,
-    TRAINED_MODELS_DIR,
-    RUNS_DIR,
+# ── 代码目录 (git clone 时自然出生, init 不碰) ──
+CODE_DIRS: Final[Tuple[Path, ...]] = (
     SCRIPTS_DIR,
     DOC_DIR,
     TESTS_DIR,
     CONFIG_DIR,
-    LOGGING_DIR,
     UNIT_TEST_DIR,
     COMMON_DIR,
     PIPELINE_DIR,
@@ -120,3 +125,57 @@ INIT_DIRS: Final[Tuple[Path, ...]] = (
     WEB_BACKEND_DIR,
     DESKTOP_DIR,
 )
+
+# ── 需要 .gitkeep 的空目录 ──
+GITKEEP_DIRS: Final[Tuple[Path, ...]] = RUNTIME_DIRS
+
+# ── 对外暴露: 初始化目录列表 (odp init 命令消费, 仅运行时目录) ──
+INIT_DIRS: Final[Tuple[Path, ...]] = RUNTIME_DIRS
+
+# ── reset 专用: 可安全清理的运行时产物目录 ──
+# 和 INIT_DIRS 的关键差异: reset 只删可再生产物, 绝不碰代码/文档/原始数据/预训练权重
+RESET_DIRS: Final[Tuple[Path, ...]] = (
+    PROCESS_DATA_DIR,       # 派生数据集 (可由流水线重新生成)
+    RUNS_DIR,               # 训练运行产物
+    TRAINED_MODELS_DIR,     # 训练产出权重 (重训可恢复)
+    LOGGING_DIR,            # 业务运行时日志
+    # 注意: RAW_DATA_DIR / PRETRAINED_MODELS_DIR 不在其中 —— 是用户珍贵的输入资产
+)
+
+# ── 绝对保护目录 —— reset 永远不能删除这些 ──
+# 这是最后一道安全网: 即使 RESET_DIRS 被写错, reset 也会拒绝删除受保护目录
+PROTECTED_DIRS: Final[Tuple[Path, ...]] = (
+    ROOT_DIR,
+    ROOT_DIR / "apps",
+    APP_DIR,
+    APP_DIR / "src",
+    SCRIPTS_DIR,
+    DOC_DIR,
+    TESTS_DIR,
+    CONFIG_DIR,
+    UNIT_TEST_DIR,
+    ROOT_DIR / ".git",
+    ROOT_DIR / ".odp-workspace",
+    ROOT_DIR / "data" / "pending_annotation",   # 待标注数据, 用户资产
+    META_DIR,
+    META_LOGGING_DIR,
+)
+
+from typing import List  # noqa: E402
+
+
+def is_protected(path: Path) -> bool:
+    """路径是否受保护 (任一满足即受保护):
+
+    1. 路径本身在 PROTECTED_DIRS 中
+    2. 路径是某个 PROTECTED_DIRS 成员的祖先目录
+       (例如 ROOT_DIR 是 SCRIPTS_DIR 的祖先——删 ROOT_DIR 就连带删了 SCRIPTS_DIR)
+    """
+    path = path.resolve(strict=False)
+    for protected in PROTECTED_DIRS:
+        protected_resolved = protected.resolve(strict=False)
+        if path == protected_resolved:
+            return True
+        if protected_resolved.is_relative_to(path):
+            return True
+    return False
