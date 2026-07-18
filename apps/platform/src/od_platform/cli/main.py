@@ -9,7 +9,7 @@
 
 import sys as _sys
 from pathlib import Path as _Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 import typer
 
@@ -220,6 +220,57 @@ def convert(
 
     # 转换完成后扫描无标注图片
     _scan_untagged(copy_to_pending=copy_untagged, dry_run=dry_run)
+
+
+@app.command()
+def train(
+    dataset: str = typer.Option("", "--dataset", "-d", help="数据集名 (如 archive_merged)"),
+    yaml_file: Optional[str] = typer.Option(None, "--yaml", help="YAML 配置文件路径"),
+    model: str = typer.Option("", "--model", "-m", help="预训练权重路径"),
+    epochs: Optional[int] = typer.Option(None, "--epochs", "-e", help="训练轮数"),
+    imgsz: Optional[int] = typer.Option(None, "--imgsz", help="图像尺寸"),
+    batch: Optional[int] = typer.Option(None, "--batch", "-b", help="批次大小"),
+    workers: Optional[int] = typer.Option(None, "--workers", "-w", help="数据加载线程数 (0=单进程)"),
+    device: Optional[str] = typer.Option(None, "--device", help="设备 (cpu/0/auto)"),
+    config_out: Optional[str] = typer.Option(None, "--gen-config", help="生成 YAML 配置模板并退出"),
+) -> None:
+    """训练 YOLO 模型 (支持 --yaml 配置文件 + CLI 覆盖)."""
+    try:
+        from ..training.config import TrainingConfig, from_yaml, merge, to_yaml
+        from ..training.trainer import train as _train
+    except ImportError:
+        _ensure_path()
+        from training.config import TrainingConfig, from_yaml, merge, to_yaml  # type: ignore[import-not-found, no-redef]
+        from training.trainer import train as _train  # type: ignore[import-not-found, no-redef]
+
+    # --gen-config: 生成 YAML 模板 (已存在则保留用户修改的值)
+    if config_out:
+        yaml_data = from_yaml(config_out) if _Path(config_out).exists() else {}
+        base = {k: v for k, v in yaml_data.items() if k in TrainingConfig.model_fields}
+        cfg = TrainingConfig(**(base if base else {"data": dataset or "your_dataset_name"}))
+        to_yaml(cfg, config_out)
+        _log = _get_log()
+        _log.info(f"配置模板已生成: {config_out}")
+        return
+
+    # YAML 参数
+    yaml_kwargs = None
+    if yaml_file:
+        yaml_kwargs = from_yaml(yaml_file)
+
+    # CLI 参数 (非 None 才覆盖 YAML)
+    cli_kwargs = {
+        "data": dataset or None,
+        "model": model or None,
+        "epochs": epochs,
+        "imgsz": imgsz,
+        "batch": batch,
+        "workers": workers,
+        "device": device,
+    }
+
+    cfg = merge(yaml_kwargs=yaml_kwargs, cli_kwargs=cli_kwargs)
+    _train(cfg)
 
 
 # ── 注册表子命令组 ──
