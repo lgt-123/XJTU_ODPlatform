@@ -59,6 +59,18 @@ def train(config: Optional[TrainingConfig] = None, **overrides: Any) -> Path:
     _log.info(f"  学习率:          {config.lr0} -> {config.lr0 * config.lrf:.6f}")
     _log.info("=" * 60)
 
+    # 锁定 CWD + 禁止 ultralytics 自动下载
+    import os as _os
+    _cwd = _os.getcwd()
+    from od_platform.common.paths import ROOT_DIR, PRETRAINED_MODELS_DIR
+    _os.chdir(str(ROOT_DIR))
+    _os.environ["YOLO_VERBOSE"] = "false"
+    try:
+        from ultralytics import settings as _ultra_settings
+        _ultra_settings.update({"weights_dir": str(PRETRAINED_MODELS_DIR)})
+    except Exception:
+        pass
+
     # 加载模型
     if config.resume:
         _log.info(f"从 {config.model} 恢复训练")
@@ -80,6 +92,15 @@ def train(config: Optional[TrainingConfig] = None, **overrides: Any) -> Path:
         _log.error(f"训练异常: {e}")
         log("训练失败", error=str(e))
         raise
+    finally:
+        # 清理: ultralytics 可能下载模型到 ROOT_DIR, 移到 pretrained/
+        for _pt in ROOT_DIR.glob("*.pt"):
+            _dst = PRETRAINED_MODELS_DIR / _pt.name
+            if not _dst.exists():
+                import shutil
+                shutil.move(str(_pt), str(_dst))
+                _log.info(f"已移动 {_pt.name} -> models/pretrained/")
+        _os.chdir(_cwd)
 
     # 找到 best.pt
     exp_dir = _find_latest_exp()
@@ -142,14 +163,21 @@ def validate(weights_path: str, data: str, imgsz: int = 640,
 def _find_pretrained() -> str:
     """查找预训练权重: training/ 目录 → models/pretrained/ → 自动下载."""
     candidates = [
-        PRETRAINED_MODELS_DIR / "yolo26n.pt",
         PRETRAINED_MODELS_DIR / "yolo11n.pt",
+        PRETRAINED_MODELS_DIR / "yolo26n.pt",
     ]
     for c in candidates:
         if c.exists():
             return str(c)
-    _log.info("本地无预训练权重, 使用 ultralytics 默认 yolo11n.pt (自动下载)")
-    return "yolo11n.pt"
+    # 自动下载到 models/pretrained/
+    url = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt"
+    _log.info(f"本地无预训练权重, 自动下载 yolo11n.pt -> {PRETRAINED_MODELS_DIR}")
+    import urllib.request
+    PRETRAINED_MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    dst = PRETRAINED_MODELS_DIR / "yolo11n.pt"
+    if not dst.exists():
+        urllib.request.urlretrieve(url, str(dst))
+    return str(dst)
 
 
 def _find_latest_exp() -> Optional[Path]:

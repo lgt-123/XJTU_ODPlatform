@@ -84,10 +84,10 @@ def get_logger(
     log_dir = base_path / log_type
     log_dir.mkdir(parents=True, exist_ok=True)
 
-    # 构造日志文件名
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:21]
+    # 构造日志文件名 (同一天复用同一个文件)
+    today = datetime.now().strftime("%Y-%m-%d")
     prefix = "temp" if temp_log else log_type.replace("_", "-")
-    parts = [prefix, timestamp]
+    parts = [prefix, today]
     if model_name:
         safe_model = "".join(c if c.isalnum() or c in "_-" else "_" for c in model_name)
         parts.append(safe_model)

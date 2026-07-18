@@ -38,19 +38,19 @@ def _get_log():
 
 def _scan_untagged(copy_to_pending: bool = False, dry_run: bool = False) -> None:
     """扫描 raw/ 下无标注的图片, 可复制到 pending_annotation/."""
-    import csv
-    import json
+    import csv  # noqa: F811
+    import json  # noqa: F811
     import shutil
 
     try:
-        from ..common.logging_utils import get_logger
+        from ..common.logging_utils import get_logger as _get
         from ..common.paths import RAW_DATA_DIR
     except ImportError:
         _ensure_path()
-        from common.logging_utils import get_logger  # type: ignore[import-not-found, no-redef]
+        from common.logging_utils import get_logger as _get  # type: ignore[import-not-found, no-redef]
         from common.paths import RAW_DATA_DIR  # type: ignore[import-not-found, no-redef]
 
-    _log = get_logger(logger_name="od_platform.data")
+    _log = _get(logger_name="od_platform.data")
     pending_dir = RAW_DATA_DIR.parent / "pending_annotation"
     total_found = 0
 
@@ -63,7 +63,7 @@ def _scan_untagged(copy_to_pending: bool = False, dry_run: bool = False) -> None
         for img_dir in img_dirs:
             all_imgs = {p.name for p in img_dir.glob("*")
                         if p.suffix.lower() in {'.jpg', '.jpeg', '.png'}}
-            annotated: set = set()
+            annotated: set[str] = set()
             # COCO JSON
             for jf in img_dir.parent.rglob("*.json"):
                 if "_annotations" in jf.name.lower():
@@ -208,17 +208,15 @@ def convert(
         _log.error(f"无效比例: {split}, 应为 a:b:c 格式 (如 7:2:1)")
         raise typer.Exit(code=1)
     try:
-        ratio: Tuple[float, float, float] = tuple(
-            float(p) / sum(float(x) for x in parts) for p in parts  # type: ignore[assignment]
-        )
+        s = sum(float(x) for x in parts)
+        ratio: Tuple[float, float, float] = (
+            float(parts[0]) / s, float(parts[1]) / s, float(parts[2]) / s)
     except (ValueError, ZeroDivisionError):
         _log = _get_log()
         _log.error(f"无效比例: {split}")
         raise typer.Exit(code=1)
 
     convert_dataset(split_ratio=ratio, copy_images=not no_copy, dry_run=dry_run)
-
-    # 转换完成后扫描无标注图片
     _scan_untagged(copy_to_pending=copy_untagged, dry_run=dry_run)
 
 
@@ -245,18 +243,18 @@ def train(
 
     # --gen-config: 生成 YAML 模板 (已存在则保留用户修改的值)
     if config_out:
-        yaml_data = from_yaml(config_out) if _Path(config_out).exists() else {}
-        base = {k: v for k, v in yaml_data.items() if k in TrainingConfig.model_fields}
-        cfg = TrainingConfig(**(base if base else {"data": dataset or "your_dataset_name"}))
+        yaml_data: dict = from_yaml(config_out) if _Path(config_out).exists() else {}
+        base = {k: v for k, v in yaml_data.items()
+                if k in TrainingConfig.model_fields}
+        kwargs = dict(base) if base else {"data": dataset or "your_dataset_name"}
+        cfg = TrainingConfig.model_validate(kwargs)
         to_yaml(cfg, config_out)
         _log = _get_log()
         _log.info(f"配置模板已生成: {config_out}")
         return
 
     # YAML 参数
-    yaml_kwargs = None
-    if yaml_file:
-        yaml_kwargs = from_yaml(yaml_file)
+    yaml_kwargs = from_yaml(yaml_file) if yaml_file else None
 
     # CLI 参数 (非 None 才覆盖 YAML)
     cli_kwargs = {
@@ -349,6 +347,8 @@ def data_list() -> None:
     _log.info(f"已处理 {len(datasets)} 个数据集:")
     for name in datasets:
         _log.info(f"  - {name}")
+
+
 @app.command()
 def quality(
     dataset: str = typer.Option("", "--dataset", "-d", help="指定数据集名 (默认全部)"),
